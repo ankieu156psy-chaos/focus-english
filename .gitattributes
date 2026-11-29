@@ -1,0 +1,21 @@
+# Default: auto line endings
+* text=auto
+
+# Force LF for shell scripts, nix, Android/Linux build files
+*.sh text eol=lf
+*.nix text eol=lf
+gradlew text eol=lf
+*.properties text eol=lf
+*.rules text eol=lf
+
+# Force CRLF for Windows batch
+*.bat text eol=crlf
+*.cmd text eol=crlf
+
+# Binary files — no line ending conversion
+*.jar binary
+*.so binary
+*.png binary
+*.jpg binary
+*.webp binary
+*.keystore binary
