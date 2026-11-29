@@ -17,7 +17,8 @@ mkdir -p "${GENERATED_DIR}"
 
 echo "==> Building Rust core for arm64-v8a..."
 cd "${ROOT_DIR}"
-cargo ndk -t arm64-v8a -o "${JNI_LIBS_DIR}" build --release -p core --lib
+# UniFFI 0.28 reads the ELF symbol table; stripping it can silently produce no bindings.
+CARGO_PROFILE_RELEASE_STRIP=none cargo ndk --no-strip -t arm64-v8a -o "${JNI_LIBS_DIR}" build --release -p core --lib
 
 if [[ ! -f "${SO_PATH}" ]]; then
     echo "Error: Expected compiled library not found at ${SO_PATH}" >&2
@@ -28,13 +29,20 @@ echo "==> Generating UniFFI Kotlin bindings..."
 if command -v uniffi-bindgen >/dev/null 2>&1 && uniffi-bindgen --version 2>/dev/null | grep -q '0\.28\.'; then
     uniffi-bindgen generate \
         --library "${SO_PATH}" \
+        --crate core \
         --language kotlin \
         --out-dir "${GENERATED_DIR}"
 else
     cargo run -p core --bin uniffi-bindgen -- generate \
         --library "${SO_PATH}" \
+        --crate core \
         --language kotlin \
         --out-dir "${GENERATED_DIR}"
+fi
+
+if [[ ! -s "${GENERATED_DIR}/uniffi/core/core.kt" ]]; then
+    echo "Error: UniFFI did not generate the expected Kotlin bindings." >&2
+    exit 1
 fi
 
 echo "==> Done!"
