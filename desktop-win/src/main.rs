@@ -1030,10 +1030,50 @@ fn configure_window(options: &mut eframe::NativeOptions) {
         .with_min_inner_size([380.0, 480.0]);
 }
 
+/// Applies WS_EX_TOOLWINDOW once eframe creates the native window.
+///
+/// eframe 0.27 does not expose the HWND through eframe::Frame, so the
+/// helper resolves the window by the stable title used by run_native.
+#[cfg(windows)]
+fn apply_toolwindow_style() {
+    use std::thread;
+    use std::time::Duration;
+    use windows::core::PCWSTR;
+    use windows::Win32::UI::WindowsAndMessaging::{
+        FindWindowW, GetWindowLongPtrW, SetWindowLongPtrW, GWL_EXSTYLE, WS_EX_TOOLWINDOW,
+    };
+
+    let title: Vec<u16> = blocker::OWN_WINDOW_TITLE
+        .encode_utf16()
+        .chain(std::iter::once(0))
+        .collect();
+    // The window is created asynchronously by eframe. Poll briefly, then
+    // exit without changing anything if the title cannot be resolved.
+    for _ in 0..200 {
+        let hwnd = unsafe { FindWindowW(None, PCWSTR(title.as_ptr())) };
+        if hwnd.0 != 0 {
+            unsafe {
+                let style = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+                let toolwindow_style = style | WS_EX_TOOLWINDOW.0 as isize;
+                if toolwindow_style != style {
+                    SetWindowLongPtrW(hwnd, GWL_EXSTYLE, toolwindow_style);
+                }
+            }
+            return;
+        }
+        thread::sleep(Duration::from_millis(10));
+    }
+}
+
 fn main() -> eframe::Result<()> {
     let mut options = eframe::NativeOptions::default();
     #[cfg(windows)]
-    configure_window(&mut options);
+    {
+        configure_window(&mut options);
+        // eframe creates the HWND inside run_native; style it from a bounded
+        // helper thread while the native window is coming up.
+        std::thread::spawn(apply_toolwindow_style);
+    }
     eframe::run_native(
         blocker::OWN_WINDOW_TITLE,
         options,

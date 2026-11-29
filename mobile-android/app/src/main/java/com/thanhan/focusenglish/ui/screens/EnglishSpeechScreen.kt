@@ -2,6 +2,9 @@ package com.thanhan.focusenglish.ui.screens
 
 import android.Manifest
 import android.content.pm.PackageManager
+import android.content.Intent
+import android.net.Uri
+import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -56,6 +59,7 @@ fun EnglishSpeechScreen(
     val context = LocalContext.current
     var showAddDialog by remember { mutableStateOf(false) }
     var pendingSpeechPhrase by remember { mutableStateOf<String?>(null) }
+    var showMicSettingsDialog by remember { mutableStateOf(false) }
 
     val micPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
@@ -64,6 +68,8 @@ fun EnglishSpeechScreen(
         pendingSpeechPhrase = null
         if (granted && !phrase.isNullOrBlank()) {
             onPracticeSpeech(phrase)
+        } else if (!granted) {
+            showMicSettingsDialog = true
         }
     }
 
@@ -99,7 +105,7 @@ fun EnglishSpeechScreen(
                     modifier = Modifier.weight(1f)
                 )
                 FilledTonalButton(onClick = { showAddDialog = true }) {
-                    Icon(Icons.Default.Add, contentDescription = null)
+                    Icon(Icons.Default.Add, contentDescription = "Thêm từ vựng")
                     Spacer(modifier = Modifier.width(4.dp))
                     Text("Thêm từ")
                 }
@@ -142,6 +148,23 @@ fun EnglishSpeechScreen(
                 )
             }
         }
+    }
+
+    if (showMicSettingsDialog) {
+        AlertDialog(
+            onDismissRequest = { showMicSettingsDialog = false },
+            title = { Text("Cần quyền Microphone") },
+            text = { Text("Để luyện nói, hãy cho phép FocusEnglish dùng microphone trong Cài đặt ứng dụng.") },
+            confirmButton = {
+                Button(onClick = {
+                    showMicSettingsDialog = false
+                    context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                        data = Uri.parse("package:${context.packageName}")
+                    })
+                }) { Text("Mở Cài đặt") }
+            },
+            dismissButton = { TextButton(onClick = { showMicSettingsDialog = false }) { Text("Để sau") } }
+        )
     }
 
     if (showAddDialog) {

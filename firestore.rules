@@ -97,6 +97,12 @@ service cloud.firestore {
       return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
     }
 
+    // Delta Sync uses updated_at as a logical version. Reject stale writes
+    // so a racing client cannot overwrite a newer remote record.
+    function hasMonotonicUpdatedAt() {
+      return request.resource.data.updated_at >= resource.data.updated_at;
+    }
+
     // Validate string length bounds
     function validStringLength(field, minLen, maxLen) {
       return request.resource.data[field] is string &&
@@ -213,6 +219,7 @@ service cloud.firestore {
           isValidVocabItem(request.resource.data, vocabId);
         allow update: if isOwner(userId) &&
           areImmutableFieldsUnchanged(['id']) &&
+          hasMonotonicUpdatedAt() &&
           isValidVocabItem(request.resource.data, vocabId);
         allow delete: if isOwner(userId);
       }
@@ -224,6 +231,7 @@ service cloud.firestore {
           isValidTaskChunk(request.resource.data, taskId);
         allow update: if isOwner(userId) &&
           areImmutableFieldsUnchanged(['id']) &&
+          hasMonotonicUpdatedAt() &&
           isValidTaskChunk(request.resource.data, taskId);
         allow delete: if isOwner(userId);
       }
@@ -235,6 +243,7 @@ service cloud.firestore {
           isValidFocusSession(request.resource.data, sessionId);
         allow update: if isOwner(userId) &&
           areImmutableFieldsUnchanged(['id']) &&
+          hasMonotonicUpdatedAt() &&
           isValidFocusSession(request.resource.data, sessionId);
         allow delete: if isOwner(userId);
       }

@@ -46,7 +46,8 @@ class FirebaseSyncWorker(
 
     override suspend fun doWork(): Result {
         if (FirebaseApp.getApps(applicationContext).isEmpty()) {
-            return Result.success()
+            SyncPreferences(applicationContext).setSyncStatus("Lỗi đồng bộ: Firebase chưa được cấu hình")
+            return Result.failure()
         }
 
         val uid = FirebaseAuth.getInstance().currentUser?.uid
@@ -108,21 +109,30 @@ class FirebaseSyncWorker(
             .get()
             .await()
             .documents
-            .mapNotNull { it.toVocabDto() }
+            .map { snapshot ->
+                snapshot.toVocabDto()
+                    ?: error("Tài liệu vocab không hợp lệ: ${snapshot.reference.path}")
+            }
 
         val taskDocs = userRef.collection("tasks")
             .whereGreaterThan("updated_at", lastSyncTs)
             .get()
             .await()
             .documents
-            .mapNotNull { it.toTaskDto() }
+            .map { snapshot ->
+                snapshot.toTaskDto()
+                    ?: error("Tài liệu task không hợp lệ: ${snapshot.reference.path}")
+            }
 
         val sessionDocs = userRef.collection("sessions")
             .whereGreaterThan("updated_at", lastSyncTs)
             .get()
             .await()
             .documents
-            .mapNotNull { it.toSessionDto() }
+            .map { snapshot ->
+                snapshot.toSessionDto()
+                    ?: error("Tài liệu session không hợp lệ: ${snapshot.reference.path}")
+            }
 
         return DeltaSyncPayload(
             vocabs = vocabDocs,

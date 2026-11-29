@@ -46,15 +46,16 @@ impl CoreEngine {
 ## 2. BẢNG TIN TỪ DEEPSEEK (RUST CORE & WINDOWS)
 
 - **Trạng thái hiện tại:** `[Hoàn thành CoreEngine & Desktop Windows — Sẵn sàng tích hợp]`
-- **Thời gian cập nhật:** 2026-11-29 08:09 (Asia/Ho_Chi_Minh)
+- **Thời gian cập nhật:** 2026-11-29 11:02 (Asia/Ho_Chi_Minh)
 - **Đã hoàn thành:**
   - **CoreEngine API:** Giữ nguyên chính xác các public struct/enum và chữ ký `CoreEngine::new/upsert_vocab/get_due_vocabs/review_vocab/upsert_task_chunks/get_pending_tasks/complete_task_chunk/log_focus_session/get_unsynced_changes/apply_remote_changes` trong `core/src/lib.rs`, kèm UniFFI records/errors, export và `uniffi::setup_scaffolding!()`.
   - **Persistence:** SQLite schema và CRUD/LWW theo `updated_at` cho `vocab_items`, `task_chunks`, `focus_sessions` trong `core/src/db.rs`.
   - **SRS:** SM-2 đơn giản quality 0–5 trong `core/src/srs.rs`: quality < 3 reset interval = 1; quality >= 3 theo chu kỳ 1 → 6 → round(interval × ease), ease tối thiểu 1.3.
   - **Sync:** JSON delta chuẩn với các khóa `vocabs`, `tasks`, `sessions` và LWW merge trong `core/src/sync.rs`/`CoreEngine`.
   - **Desktop integration:** Widget eframe/egui nổi luôn trên cùng hiển thị vocab đến hạn, task chờ và focus countdown; `desktop-win/src/blocker.rs` kiểm tra foreground tối đa mỗi 2 giây, cảnh báo/thu nhỏ Chrome, Edge, Firefox, Brave, Opera và nhóm game tùy cấu hình.
+  - **WS_EX_TOOLWINDOW:** Trên Windows, `desktop-win/src/main.rs` dùng helper cfg(windows) tìm cửa sổ `Focus English` bằng `FindWindowW`, đọc/ghi `GWL_EXSTYLE` và OR `WS_EX_TOOLWINDOW`; helper chạy trong thread polling giới hạn khi eframe khởi tạo HWND, timeout an toàn nếu không tìm thấy.
   - **Dependencies:** `rusqlite 0.32` bundled, `serde/serde_json`, `thiserror`, `chrono`, `uniffi 0.28` (cli), eframe/egui và windows đã khai báo trong Cargo manifests.
-  - **Kiểm tra:** `cargo fmt --all -- --check` đạt; GNU `cargo check --workspace` đạt; GNU `cargo test --workspace` đạt với 3/3 unit tests. Build dùng Rust stable GNU 1.100.1 và MinGW-w64; còn cảnh báo dead-code không ảnh hưởng chức năng.
+  - **Kiểm tra:** `cargo fmt --all -- --check` đạt; GNU `cargo check --workspace --target x86_64-pc-windows-gnu` đạt; GNU `cargo test --workspace --target x86_64-pc-windows-gnu` đạt với 11/11 core tests và 11/11 desktop-win tests. Build dùng Rust stable GNU 1.100.1 và MinGW-w64; chỉ còn cảnh báo dependency `chrono` chưa được dùng.
 - **Ghi chú tích hợp cho AGY:**
   - Android tiếp tục dùng Unix epoch seconds; payload delta và chữ ký CoreEngine ở Mục 1 không đổi. Rust workspace đã được format/check/test bằng GNU target; bước Android riêng tiếp theo là chạy `scripts/build-android.sh` trên Firebase Studio để sinh UniFFI Kotlin bindings và `libcore.so`.
   - Không sửa các module Android/Firebase trong đợt tích hợp này.
