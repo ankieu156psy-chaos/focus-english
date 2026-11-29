@@ -56,3 +56,29 @@ jobs:
         run: ./gradlew :app:testDebugUnitTest --no-daemon --stacktrace --console=plain
       - name: Build debug APK
         run: ./gradlew :app:assembleDebug --no-daemon --stacktrace --console=plain
+      - name: Upload Android debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: FocusEnglish-android-debug-arm64
+          path: mobile-android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 14
+
+  windows:
+    name: Windows build
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Test Windows desktop
+        run: cargo test -p desktop-win --locked
+      - name: Build Windows executable
+        run: cargo build -p desktop-win --release --locked
+      - name: Upload Windows executable
+        uses: actions/upload-artifact@v4
+        with:
+          name: FocusEnglish-windows-x64
+          path: target/release/desktop-win.exe
+          if-no-files-found: error
+          retention-days: 14
