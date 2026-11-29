@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Assessment
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.CloudSync
 import androidx.compose.material.icons.filled.RecordVoiceOver
@@ -32,6 +33,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.thanhan.focusenglish.ui.FocusViewModel
 import com.thanhan.focusenglish.ui.screens.EnglishSpeechScreen
 import com.thanhan.focusenglish.ui.screens.FocusTasksScreen
+import com.thanhan.focusenglish.ui.screens.LearningProgressScreen
 import com.thanhan.focusenglish.ui.screens.SyncAccountScreen
 import com.thanhan.focusenglish.ui.theme.FocusEnglishTheme
 
@@ -62,19 +64,25 @@ private fun FocusEnglishRoot(viewModel: FocusViewModel) {
                 NavigationBarItem(
                     selected = selectedTab == 0,
                     onClick = { selectedTab = 0 },
-                    icon = { Icon(Icons.Default.CheckCircle, contentDescription = null) },
+                    icon = { Icon(Icons.Default.CheckCircle, contentDescription = "Tập trung") },
                     label = { Text("Tập trung") }
                 )
                 NavigationBarItem(
                     selected = selectedTab == 1,
                     onClick = { selectedTab = 1 },
-                    icon = { Icon(Icons.Default.RecordVoiceOver, contentDescription = null) },
+                    icon = { Icon(Icons.Default.RecordVoiceOver, contentDescription = "Tiếng Anh") },
                     label = { Text("Tiếng Anh") }
                 )
                 NavigationBarItem(
                     selected = selectedTab == 2,
                     onClick = { selectedTab = 2 },
-                    icon = { Icon(Icons.Default.CloudSync, contentDescription = null) },
+                    icon = { Icon(Icons.Default.Assessment, contentDescription = "Kết quả") },
+                    label = { Text("Kết quả") }
+                )
+                NavigationBarItem(
+                    selected = selectedTab == 3,
+                    onClick = { selectedTab = 3 },
+                    icon = { Icon(Icons.Default.CloudSync, contentDescription = "Đồng bộ") },
                     label = { Text("Đồng bộ") }
                 )
             }
@@ -119,6 +127,15 @@ private fun FocusEnglishRoot(viewModel: FocusViewModel) {
                     onPracticeSpeech = viewModel::startPronunciationPractice,
                     onReviewVocab = viewModel::reviewVocab,
                     onAddVocab = viewModel::addVocab,
+                    onImportDailyWord = { seed, pack -> viewModel.importDailyWord(seed, pack) },
+                    onImportAllDailyWords = { pack -> viewModel.importAllDailyWords(pack) },
+                    modifier = Modifier.weight(1f)
+                )
+
+                2 -> LearningProgressScreen(
+                    summary = state.learningEvaluation,
+                    dueVocabCount = state.dueVocabs.size,
+                    pendingTaskCount = state.pendingTasks.size,
                     modifier = Modifier.weight(1f)
                 )
 
@@ -129,6 +146,7 @@ private fun FocusEnglishRoot(viewModel: FocusViewModel) {
                     onSignOut = viewModel::signOut,
                     onSyncNow = viewModel::triggerDeltaSyncNow,
                     onSaveGeminiKey = viewModel::saveGeminiApiKey,
+                    onClearGeminiKey = viewModel::clearGeminiApiKey,
                     modifier = Modifier.weight(1f)
                 )
             }

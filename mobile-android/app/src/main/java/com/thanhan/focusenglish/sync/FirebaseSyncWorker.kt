@@ -18,7 +18,12 @@ import com.google.firebase.firestore.DocumentReference
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FirebaseFirestore
 import com.thanhan.focusenglish.data.CoreRepository
+import com.thanhan.focusenglish.data.DailyLearningStats
+import com.thanhan.focusenglish.data.DailyWordPack
+import com.thanhan.focusenglish.data.DailyWordPacks
+import com.thanhan.focusenglish.data.DailyWordSeed
 import com.thanhan.focusenglish.data.DeltaSyncPayload
+import com.thanhan.focusenglish.data.FirestoreSchemaConstraints
 import com.thanhan.focusenglish.data.FocusSessionSyncDto
 import com.thanhan.focusenglish.data.SyncPreferences
 import com.thanhan.focusenglish.data.TaskChunkSyncDto
@@ -33,6 +38,7 @@ import java.util.concurrent.TimeUnit
  * Bidirectional Delta Sync worker optimized for Firebase Spark Plan (Free Tier).
  * - Only downloads Firestore documents where `updated_at > lastSyncTs`.
  * - Only pushes local records returned by `CoreEngine.getUnsyncedChanges(lastSyncTs)`.
+ * - Syncs 1-document-per-day `daily_stats/{YYYY-MM-DD}` summaries with minimal reads/writes.
  */
 class FirebaseSyncWorker(
     appContext: Context,
@@ -79,12 +85,34 @@ class FirebaseSyncWorker(
                 pushLocalDelta(firestore, uid, payloadToPush)
             }
 
+            val remoteStats = pullRemoteDailyStats(firestore, uid, lastSyncTs)
+            if (remoteStats.isNotEmpty()) {
+                prefs.mergeRemoteDailyStats(remoteStats)
+            }
+            val localStatsToPush = prefs.getDailyStatsMap().values
+                .mapNotNull { it.sanitizedForFirestoreOrNull() }
+                .filter { localStat ->
+                    val remoteMatch = remoteStats.firstOrNull { it.dateKey == localStat.dateKey }
+                    localStat.updatedAt > lastSyncTs &&
+                        (remoteMatch == null || localStat.updatedAt > remoteMatch.updatedAt)
+                }
+            if (localStatsToPush.isNotEmpty()) {
+                pushLocalDailyStats(firestore, uid, localStatsToPush)
+            }
+
+            val maxStatsTs = maxOf(
+                remoteStats.maxOfOrNull { it.updatedAt } ?: 0L,
+                localStatsToPush.maxOfOrNull { it.updatedAt } ?: 0L
+            )
             val newLastSyncTs = maxOf(
                 lastSyncTs,
                 remotePayload.maxUpdatedAt(),
-                payloadToPush.maxUpdatedAt()
+                payloadToPush.maxUpdatedAt(),
+                maxStatsTs
             ).coerceAtLeast(0L)
-            val summary = "Đồng bộ xong (↑${payloadToPush.totalCount()} / ↓${remotePayload.totalCount()})"
+            val totalUp = payloadToPush.totalCount() + localStatsToPush.size
+            val totalDown = remotePayload.totalCount() + remoteStats.size
+            val summary = "Đồng bộ xong (↑$totalUp / ↓$totalDown)"
             prefs.updateSyncState(newLastSyncTs, summary)
 
             if (!remotePayload.isEmpty()) {
@@ -141,6 +169,20 @@ class FirebaseSyncWorker(
         )
     }
 
+    private suspend fun pullRemoteDailyStats(
+        firestore: FirebaseFirestore,
+        uid: String,
+        lastSyncTs: Long
+    ): List<DailyLearningStats> {
+        val userRef = firestore.collection("users").document(uid)
+        return userRef.collection("daily_stats")
+            .whereGreaterThan("updated_at", lastSyncTs)
+            .get()
+            .await()
+            .documents
+            .mapNotNull { it.toDailyStatsOrNull() }
+    }
+
     private suspend fun pushLocalDelta(
         firestore: FirebaseFirestore,
         uid: String,
@@ -159,6 +201,25 @@ class FirebaseSyncWorker(
             }
         }
 
+        commitBatches(firestore, operations)
+    }
+
+    private suspend fun pushLocalDailyStats(
+        firestore: FirebaseFirestore,
+        uid: String,
+        stats: List<DailyLearningStats>
+    ) {
+        val userRef = firestore.collection("users").document(uid)
+        val operations = stats.map { item ->
+            userRef.collection("daily_stats").document(item.dateKey) to item.toFirestoreMap()
+        }
+        commitBatches(firestore, operations)
+    }
+
+    private suspend fun commitBatches(
+        firestore: FirebaseFirestore,
+        operations: List<Pair<DocumentReference, Map<String, Any>>>
+    ) {
         operations.chunked(FIRESTORE_BATCH_LIMIT).forEach { chunk ->
             val batch = firestore.batch()
             chunk.forEach { (docRef, data) ->
@@ -211,11 +272,90 @@ class FirebaseSyncWorker(
         ).sanitizedForFirestoreOrNull()
     }
 
+    private fun DocumentSnapshot.toDailyStatsOrNull(): DailyLearningStats? {
+        val dateKey = getString("date_key") ?: id
+        return DailyLearningStats(
+            dateKey = dateKey,
+            vocabReviewed = (getLong("vocab_reviewed") ?: 0L).toInt(),
+            vocabRemembered = (getLong("vocab_remembered") ?: 0L).toInt(),
+            speechAttempts = (getLong("speech_attempts") ?: 0L).toInt(),
+            speechScoreTotal = (getLong("speech_score_total") ?: 0L).toInt(),
+            focusSeconds = (getLong("focus_seconds") ?: 0L).toInt(),
+            tasksCompleted = (getLong("tasks_completed") ?: 0L).toInt(),
+            newWordsImported = (getLong("new_words_imported") ?: 0L).toInt(),
+            updatedAt = getLong("updated_at") ?: 0L
+        ).sanitizedForFirestoreOrNull()
+    }
+
     companion object {
         private const val FIRESTORE_BATCH_LIMIT = 450
         private const val MAX_RETRY_ATTEMPTS = 3
         private const val PERIODIC_SYNC_NAME = "focus_english_periodic_delta_sync"
         private const val IMMEDIATE_SYNC_NAME = "focus_english_immediate_delta_sync"
+
+        /**
+         * Loads today's vocabulary pack using at most 1 Firestore read per day (cached in DataStore),
+         * falling back seamlessly to [DailyWordPacks.offlinePackForDate] when offline or absent.
+         */
+        suspend fun loadDailyPackCachedOrRemote(
+            context: Context,
+            prefs: SyncPreferences,
+            dateKey: String,
+            forceRefreshRemote: Boolean = false
+        ): DailyWordPack {
+            if (!forceRefreshRemote) {
+                prefs.getCachedDailyPack(dateKey)?.let { return it }
+            }
+
+            if (FirebaseApp.getApps(context).isNotEmpty() && FirebaseAuth.getInstance().currentUser != null) {
+                val remotePack = runCatching {
+                    val snap = FirebaseFirestore.getInstance()
+                        .collection("daily_packs")
+                        .document(dateKey)
+                        .get()
+                        .await()
+                    snap.toDailyWordPackOrNull(dateKey)
+                }.getOrNull()
+
+                if (remotePack != null) {
+                    prefs.cacheDailyPack(remotePack)
+                    return remotePack
+                }
+            }
+
+            val offline = DailyWordPacks.offlinePackForDate(dateKey)
+            prefs.cacheDailyPack(offline)
+            return offline
+        }
+
+        private fun DocumentSnapshot.toDailyWordPackOrNull(dateKey: String): DailyWordPack? {
+            if (!exists()) return null
+            val rawWords = get("words") as? List<*> ?: return null
+            val parsedWords = rawWords.mapIndexedNotNull { idx, entry ->
+                val map = entry as? Map<*, *> ?: return@mapIndexedNotNull null
+                val word = (map["word"] as? String)?.trim().orEmpty()
+                val meaning = (map["meaning"] as? String)?.trim().orEmpty()
+                if (word.isEmpty() || meaning.isEmpty()) return@mapIndexedNotNull null
+                val rawSlug = (map["slug"] as? String)?.trim()
+                    ?.takeIf { it.isNotEmpty() }
+                    ?: word.lowercase().replace(Regex("[^a-z0-9]+"), "-").trim('-').ifEmpty { "w$idx" }
+                DailyWordSeed(
+                    slug = rawSlug.take(40),
+                    word = word.take(FirestoreSchemaConstraints.MAX_WORD_LENGTH),
+                    phonetic = ((map["phonetic"] as? String) ?: "").trim().take(FirestoreSchemaConstraints.MAX_PHONETIC_LENGTH),
+                    meaning = meaning.take(FirestoreSchemaConstraints.MAX_MEANING_LENGTH),
+                    example = ((map["example"] as? String) ?: "").trim().take(FirestoreSchemaConstraints.MAX_EXAMPLE_LENGTH)
+                )
+            }
+            if (parsedWords.isEmpty()) return null
+            val theme = (getString("theme") ?: "Gói từ mới hằng ngày").trim().ifEmpty { "Gói từ mới hằng ngày" }
+            return DailyWordPack(
+                dateKey = dateKey,
+                theme = theme,
+                source = "Firestore daily_packs",
+                words = parsedWords
+            )
+        }
 
         fun schedulePeriodic(context: Context) {
             val constraints = Constraints.Builder()

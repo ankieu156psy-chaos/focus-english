@@ -43,11 +43,12 @@ fun SyncAccountScreen(
     onSignOut: () -> Unit,
     onSyncNow: () -> Unit,
     onSaveGeminiKey: (String) -> Unit,
+    onClearGeminiKey: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     var email by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
-    var apiKeyDraft by remember(state.geminiApiKey) { mutableStateOf(state.geminiApiKey) }
+    var apiKeyDraft by remember { mutableStateOf("") }
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
@@ -162,23 +163,46 @@ fun SyncAccountScreen(
                         fontWeight = FontWeight.SemiBold
                     )
                     Text(
-                        text = "Nhập Gemini API Key (Google AI Studio Free Tier) để chia nhỏ mục tiêu bằng AI. Nếu bỏ trống, ứng dụng tự dùng chế độ chia bước offline.",
+                        text = "Nhập Gemini API Key (Google AI Studio Free Tier tại aistudio.google.com) để chia nhỏ mục tiêu bằng AI. Key được mã hóa bằng Android Keystore trên máy; nếu bỏ trống, ứng dụng tự dùng chế độ chia bước offline.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text(
+                        text = if (state.hasGeminiApiKey) {
+                            "Trạng thái: Đã lưu an toàn (${state.maskedGeminiApiKey})"
+                        } else {
+                            "Trạng thái: Chưa cấu hình (đang dùng chế độ offline)"
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.primary
                     )
                     OutlinedTextField(
                         value = apiKeyDraft,
                         onValueChange = { apiKeyDraft = it },
-                        label = { Text("Gemini API Key") },
+                        label = { Text(if (state.hasGeminiApiKey) "Nhập API Key mới để thay thế" else "Gemini API Key") },
                         visualTransformation = PasswordVisualTransformation(),
                         modifier = Modifier.fillMaxWidth(),
                         singleLine = true
                     )
-                    FilledTonalButton(
-                        onClick = { onSaveGeminiKey(apiKeyDraft) },
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text("Lưu API Key")
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilledTonalButton(
+                            onClick = {
+                                onSaveGeminiKey(apiKeyDraft)
+                                apiKeyDraft = ""
+                            },
+                            enabled = apiKeyDraft.isNotBlank(),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text("Lưu API Key")
+                        }
+                        if (state.hasGeminiApiKey) {
+                            OutlinedButton(onClick = {
+                                apiKeyDraft = ""
+                                onClearGeminiKey()
+                            }) {
+                                Text("Xóa Key")
+                            }
+                        }
                     }
                 }
             }

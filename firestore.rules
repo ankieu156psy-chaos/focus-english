@@ -50,6 +50,25 @@ rules_version = '2';
 //   - completed: bool (required)
 //   - updated_at: int (required, >= 0)
 //
+// Subcollection: users/{userId}/daily_stats
+// Document ID: {dateKey} (must match ^[0-9]{4}-[0-9]{2}-[0-9]{2}$)
+// Fields (all required, matching `DailyLearningStats`):
+//   - date_key: string (required, 10 chars, must equal dateKey, immutable)
+//   - vocab_reviewed: int (required, 0..100000)
+//   - vocab_remembered: int (required, 0..100000, <= vocab_reviewed)
+//   - speech_attempts: int (required, 0..100000)
+//   - speech_score_total: int (required, 0..10000000)
+//   - focus_seconds: int (required, 0..864000)
+//   - tasks_completed: int (required, 0..10000)
+//   - new_words_imported: int (required, 0..10000)
+//   - updated_at: int (required, >= 0)
+//
+// Collection: daily_packs (shared read-only curriculum vocabulary packs)
+// Document ID: {packId} (date key YYYY-MM-DD or pack slug, 1..64 chars)
+// Access:
+//   - Read: authenticated users only (1 read/day/user optimization)
+//   - Write: denied for all clients (managed via Firebase Console / Admin SDK)
+//
 // ===============================================================
 
 service cloud.firestore {
@@ -197,6 +216,28 @@ service cloud.firestore {
         data.updated_at is int && data.updated_at >= 0;
     }
 
+    function isValidDailyStats(data, dateKey) {
+      let requiredFields = [
+        'date_key', 'vocab_reviewed', 'vocab_remembered',
+        'speech_attempts', 'speech_score_total', 'focus_seconds',
+        'tasks_completed', 'new_words_imported', 'updated_at'
+      ];
+      return dateKey.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$') &&
+        hasRequiredFields(requiredFields) &&
+        hasOnlyAllowedFields(requiredFields) &&
+        validStringLength('date_key', 10, 10) &&
+        data.date_key == dateKey &&
+        data.vocab_reviewed is int && data.vocab_reviewed >= 0 && data.vocab_reviewed <= 100000 &&
+        data.vocab_remembered is int && data.vocab_remembered >= 0 && data.vocab_remembered <= 100000 &&
+        data.vocab_remembered <= data.vocab_reviewed &&
+        data.speech_attempts is int && data.speech_attempts >= 0 && data.speech_attempts <= 100000 &&
+        data.speech_score_total is int && data.speech_score_total >= 0 && data.speech_score_total <= 10000000 &&
+        data.focus_seconds is int && data.focus_seconds >= 0 && data.focus_seconds <= 864000 &&
+        data.tasks_completed is int && data.tasks_completed >= 0 && data.tasks_completed <= 10000 &&
+        data.new_words_imported is int && data.new_words_imported >= 0 && data.new_words_imported <= 10000 &&
+        data.updated_at is int && data.updated_at >= 0;
+    }
+
     // ===============================================================
     // Collection Rules
     // ===============================================================
@@ -247,6 +288,25 @@ service cloud.firestore {
           isValidFocusSession(request.resource.data, sessionId);
         allow delete: if isOwner(userId);
       }
+
+      // Compact daily learning stats (1 document per day, Spark Plan optimized)
+      match /daily_stats/{dateKey} {
+        allow read: if isOwner(userId);
+        allow create: if isOwner(userId) &&
+          isValidDailyStats(request.resource.data, dateKey);
+        allow update: if isOwner(userId) &&
+          areImmutableFieldsUnchanged(['date_key']) &&
+          hasMonotonicUpdatedAt() &&
+          isValidDailyStats(request.resource.data, dateKey);
+        allow delete: if isOwner(userId);
+      }
+    }
+
+    // Shared daily vocabulary packs (1 read/day/user; managed via Firebase Console / Admin SDK)
+    match /daily_packs/{packId} {
+      // packId format: date key YYYY-MM-DD or pack slug (1..64 chars)
+      allow read: if isAuthenticated();
+      allow write: if false;
     }
 
     // Default deny for all unmatched paths

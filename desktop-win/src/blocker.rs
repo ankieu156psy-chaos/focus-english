@@ -169,14 +169,11 @@ impl Blocker {
 
 pub fn default_distractions() -> Vec<String> {
     vec![
-        "chrome".into(),
-        "edge".into(),
-        "firefox".into(),
-        "brave".into(),
-        "opera".into(),
         "steam".into(),
         "epic games".into(),
         "minecraft".into(),
+        "youtube".into(),
+        "tiktok".into(),
     ]
 }
 
@@ -230,7 +227,7 @@ mod tests {
         let warn = blocker.evaluate_foreground(true, "YouTube - Google Chrome", || {
             minimized_calls += 1;
         });
-        assert_eq!(warn.as_deref(), Some("Distraction minimized: chrome"));
+        assert_eq!(warn.as_deref(), Some("Distraction minimized: youtube"));
         assert_eq!(minimized_calls, 1);
         assert_eq!(blocker.minimized_count(), 1);
 
@@ -248,7 +245,7 @@ mod tests {
     }
 
     #[test]
-    fn ignores_own_window_and_clears_warning_when_clean() {
+    fn ignores_own_window_and_legitimate_browsers_while_clearing_clean_warning() {
         let mut blocker = Blocker::new(true);
         assert!(blocker.add_distraction("focus"));
         assert!(!blocker.add_distraction("FOCUS"));
@@ -260,16 +257,25 @@ mod tests {
         );
         assert!(!minimized);
 
+        // Legitimate browser study tabs are not blocked by default.
         assert_eq!(
-            blocker.evaluate_foreground(true, "Mozilla Firefox", || minimized = true),
-            Some("Distraction minimized: firefox".to_owned())
+            blocker.evaluate_foreground(true, "Cambridge Dictionary - Google Chrome", || {
+                minimized = true
+            }),
+            None
+        );
+        assert!(!minimized);
+
+        assert_eq!(
+            blocker.evaluate_foreground(true, "TikTok - Mozilla Firefox", || minimized = true),
+            Some("Distraction minimized: tiktok".to_owned())
         );
         assert!(minimized);
         assert_eq!(
             blocker.last_event(),
             Some(&BlockerEvent {
-                app_name: "firefox".to_owned(),
-                window_title: "Mozilla Firefox".to_owned(),
+                app_name: "tiktok".to_owned(),
+                window_title: "TikTok - Mozilla Firefox".to_owned(),
                 minimized: true,
             })
         );

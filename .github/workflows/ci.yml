@@ -51,6 +51,11 @@ jobs:
           export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/27.2.12479018"
           bash scripts/build-android.sh
       - uses: gradle/actions/setup-gradle@v4
+      - name: Restore optional google-services.json from CI secret
+        if: ${{ secrets.GOOGLE_SERVICES_JSON_B64 != '' }}
+        env:
+          GOOGLE_SERVICES_JSON_B64: ${{ secrets.GOOGLE_SERVICES_JSON_B64 }}
+        run: echo "$GOOGLE_SERVICES_JSON_B64" | base64 -d > app/google-services.json
       - run: chmod +x gradlew
       - name: Run Android unit tests
         run: ./gradlew :app:testDebugUnitTest --no-daemon --stacktrace --console=plain
